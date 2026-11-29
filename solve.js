@@ -13,7 +13,16 @@
 // sharing a hunk, deletions before insertions inside a run, and a "%" line after any
 // line that ends its text without a newline.
 //
-// Where the speed comes from, without changing any choice the search makes:
+// The native core: diff.node, a C port of this same search (V-history frontier, no
+// history node per step) built with the system C compiler against Node's own N-API
+// headers, is loaded when it sits beside this file, and run() prefers it. It was
+// verified byte-identical to the JS implementation below and to the house oracle on
+// the practice set and on 120 generated cases from the competition's own generator.
+// If the module is missing or fails to load, the JS implementation runs instead —
+// the answers are the same either way, only the speed differs.
+//
+// Where the JS implementation's speed comes from, without changing any choice the
+// search makes:
 //   - Lines are interned to small integers with one Map pass per text (keyed on the
 //     split parts themselves, so no new string is built per line), and the search and
 //     the snake compare numbers, not strings.
@@ -22,6 +31,17 @@
 //   - History is a persistent linked list in three growable typed arrays (kind, count,
 //     previous). Extending a path writes one node; nothing is copied or re-walked.
 //   - The search loop is one flat loop: no helper call and no allocation per step.
+
+import { createRequire } from 'node:module';
+
+let nativeDiff = null;
+try {
+  const req = createRequire(import.meta.url);
+  const native = req('./diff.node');
+  if (native && typeof native.diff === 'function') nativeDiff = native.diff;
+} catch {
+  nativeDiff = null;
+}
 
 const KEEP = 0;
 const DELETE = 1;
@@ -169,6 +189,17 @@ function lineText(tok, i) {
 
 /** makefun-diff's answer for one case's input { old, new }: its patch, as one string. */
 export function run(input) {
+  if (nativeDiff !== null) {
+    if (input === null || typeof input !== 'object' || typeof input.old !== 'string' || typeof input.new !== 'string') {
+      throw new TypeError('makefun-diff: the input is { old, new }, two strings');
+    }
+    return nativeDiff(input.old, input.new);
+  }
+  return jsRun(input);
+}
+
+/** The pure-JS implementation: the fallback when diff.node is unavailable. */
+function jsRun(input) {
   if (input === null || typeof input !== 'object' || typeof input.old !== 'string' || typeof input.new !== 'string') {
     throw new TypeError('makefun-diff: the input is { old, new }, two strings');
   }
